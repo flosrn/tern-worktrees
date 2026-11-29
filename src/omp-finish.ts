@@ -69,7 +69,7 @@ export default function finishExtension(pi: FinishExtensionAPI): void {
     }
     return output.stdout;
   };
-  const planFor = async (ctx: FinishContext, currentOnly = false): Promise<FinishPlan> => {
+  const planFor = async (ctx: FinishContext): Promise<FinishPlan> => {
     const checkout = await pi.exec('git', ['-C', ctx.cwd, 'rev-parse', '--show-toplevel'], { cwd: ctx.cwd, timeout: 10_000 });
     const current = checkout.stdout.trim();
     if (checkout.code !== 0 || checkout.killed || !path.isAbsolute(current)) {
@@ -86,9 +86,8 @@ export default function finishExtension(pi: FinishExtensionAPI): void {
     for (const retained of state.retained ?? []) {
       args.push('--exclude', retained);
     }
-    if (currentOnly) {
-      args.push('--current-only');
-    }
+    // Session start and delivery record this worktree. A plan of all worktrees can pass the 25 s limit.
+    args.push('--current-only');
     return parseFinishPlan(await command(args, ctx));
   };
   const restore = async (_event: FinishEvent, ctx: FinishContext): Promise<undefined> => {
@@ -108,8 +107,8 @@ export default function finishExtension(pi: FinishExtensionAPI): void {
     }
     if (state.baselineMerged === undefined) {
       try {
-        // The automatic check compares only the current worktree with this baseline, so the plan examines no other worktree.
-        const plan = await planFor(ctx, true);
+        // The automatic check compares this worktree with the merged heads recorded here.
+        const plan = await planFor(ctx);
         state.baselineMerged = plan.candidates.map(candidate => `${candidate.path}:${candidate.head}`);
       } catch {
         delete state.baselineMerged;

@@ -344,10 +344,10 @@ At the end of the turn, the extension runs `tern-wt enter --session <id> --fork 
 
 ### Finish a delivery
 
-At the real end of a delivery, the omp integration offers three alternatives through omp 18.18.3's built-in `ask` HTML form:
+At the real end of a delivery, the omp integration plans the current worktree with `finish plan --current-only` and offers three alternatives through omp 18.18.3's built-in `ask` HTML form:
 
-- Remove only the managed worktrees of this session or run.
-- Also remove other managed worktrees of this repository that have merged pull requests.
+- Remove the managed worktrees of this session or run that the plan includes.
+- Approve all candidates saved in that plan.
 - Keep all worktrees and this tab, the recommended selection.
 
 The form shows three alternatives: `Supprimer seulement mes worktrees`, `Supprimer aussi les autres PR fusionnées du dépôt` and `Ne rien supprimer`. `Ne rien supprimer` is selected by default. Only a valid answer to the saved form can approve teardown. An error, cancellation, timeout, text entered through Other or a mismatched answer keeps all worktrees and the tab. An unavailable built-in `ask` or an older API that rejects the HTML form also keeps everything. The extension does not retry through the former `questions` API.

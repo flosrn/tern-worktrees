@@ -41,7 +41,7 @@ export const COMMAND_USAGE = {
   'finish': {
     summary: 'Plan, arm and inspect the teardown at the end of a delivery.',
     usage: [
-      'tern-wt finish plan --repo <dir> [--current <worktree>] [--owned <path> ...] [--exclude <path> ...] [--pid <pid>] [--block <block>] [--session <id>]',
+      'tern-wt finish plan --repo <dir> [--current <worktree>] [--current-only] [--owned <path> ...] [--exclude <path> ...] [--pid <pid>] [--block <block>] [--session <id>]',
       'tern-wt finish arm <id> --choice current|merged|none [--selected <path> ...]',
       'tern-wt finish status <id>',
     ],
