@@ -235,27 +235,33 @@ describe('Watchdog receipt owner and location', () => {
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
-  it('does not follow a Watchdog directory that is a symbolic link', async () => {
+  it.each(['', '/', '/.'])('does not follow a Watchdog directory that is a symbolic link, given with the suffix "%s"', async suffix => {
     receipts([adopted]);
     const moved = `${watchdog}-real`;
     renameSync(watchdog, moved);
     symlinkSync(moved, watchdog);
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}${suffix}`);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
-  it('does not follow a Watchdog directory that is a symbolic link given with a trailing slash', async () => {
+  it.each(['/', '/.'])('reads the receipt from a Watchdog directory given with the suffix "%s"', async suffix => {
     receipts([adopted]);
-    const moved = `${watchdog}-real`;
-    renameSync(watchdog, moved);
-    symlinkSync(moved, watchdog);
-    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}/`);
-    await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
-  });
-
-  it('reads the receipt from a Watchdog directory given with a trailing slash', async () => {
-    receipts([adopted]);
-    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}/`);
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}${suffix}`);
     await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
+  });
+
+  it('gives no receipt for a relative Watchdog directory once the working directory is removed', async () => {
+    receipts([adopted]);
+    const start = process.cwd();
+    const removed = tempDir('cwd');
+    process.chdir(removed);
+    rmSync(removed, { recursive: true });
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', 'watchdog');
+    try {
+      await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+    } finally {
+      process.chdir(start);
+    }
   });
 
   it('reads the receipt from ~/.local/state/factory-watchdog when no directory is set', async () => {

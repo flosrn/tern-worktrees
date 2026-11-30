@@ -38,7 +38,7 @@ interface RawIds {
 
 /** What the last pass of the Watchdog tells about merged PRs. Each key starts with `owner/repo#number`, in lower case. */
 interface Receipts {
-  /** The merges whose CI the Watchdog proved green, with the verdict `adopted`, as `<key>@<head>:<promoted commit>`. */
+  /** The merges with the verdict `adopted` (green CI on the promoted commit, or the local gate on a repo without CI), as `<key>@<head>:<promoted commit>`. */
   ciProven: Set<string>;
   /** The PRs with a CI or deploy finding. */
   flagged: Set<string>;
@@ -89,9 +89,10 @@ const trustedFile = (stat: Stats): boolean => {
 
 /** Reads `last.json` through one descriptor, so the file that passes the checks is the file that is read. */
 const readReceipts = (): Receipts | null => {
-  // Resolve the path first: with a trailing slash or a last `.`, the check below follows a symbolic link and does not report it.
-  const dir = path.resolve(watchdogDir());
   try {
+    // Resolve the path first: with a trailing slash or a last `.`, the check below follows a symbolic link and does not report it.
+    // In the try: a relative path needs the working directory, which can be removed.
+    const dir = path.resolve(watchdogDir());
     const dirStat = lstatSync(dir);
     if (!dirStat.isDirectory() || !ownedByCurrentUser(dirStat) || sharedWrite(dirStat)) {
       return null;
