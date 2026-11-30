@@ -25,13 +25,7 @@ import {
 // SAFETY: the plan command returns the public FinishPlan contract.
 const planned = async (...args: string[]): Promise<FinishPlan> => (await run(['plan', ...args])) as FinishPlan;
 
-const fixture = async () => {
-  const repo = await tmpRepo('aoyama');
-  const target = managedPath('delivered');
-  await git(repo.dir, 'worktree', 'add', '-b', 'delivered', target);
-  const output = await git(target, 'rev-parse', 'HEAD');
-  const head = output.trim();
-  await useGithubOrigin();
+const prListFixture = (branch: string, response: string): void => {
   ghFixture(
     [
       'pr',
@@ -39,7 +33,7 @@ const fixture = async () => {
       '--repo',
       'virtusize/aoyama',
       '--head',
-      'delivered',
+      branch,
       '--state',
       'merged',
       '--limit',
@@ -47,19 +41,32 @@ const fixture = async () => {
       '--json',
       'number,url,headRefName,headRefOid,mergeCommit,mergedAt,state,isCrossRepository',
     ],
-    JSON.stringify([
-      {
-        headRefName: 'delivered',
-        headRefOid: head,
-        isCrossRepository: false,
-        mergeCommit: { oid: head },
-        mergedAt: '2026-11-01T10:00:00Z',
-        number: 7,
-        state: 'MERGED',
-        url: 'https://github.com/virtusize/aoyama/pull/7',
-      },
-    ]),
+    response,
   );
+};
+
+const mergedPr = (branch: string, head: string, number: number, merge = head): string =>
+  JSON.stringify([
+    {
+      headRefName: branch,
+      headRefOid: head,
+      isCrossRepository: false,
+      mergeCommit: { oid: merge },
+      mergedAt: '2026-11-01T10:00:00Z',
+      number,
+      state: 'MERGED',
+      url: `https://github.com/virtusize/aoyama/pull/${number}`,
+    },
+  ]);
+
+const fixture = async () => {
+  const repo = await tmpRepo('aoyama');
+  const target = managedPath('delivered');
+  await git(repo.dir, 'worktree', 'add', '-b', 'delivered', target);
+  const output = await git(target, 'rev-parse', 'HEAD');
+  const head = output.trim();
+  await useGithubOrigin();
+  prListFixture('delivered', mergedPr('delivered', head, 7));
   ghFixture(['api', `repos/virtusize/aoyama/git/trees/${head}?recursive=1`], JSON.stringify({ sha: head, tree: [], truncated: false }));
   return { ...repo, head, target };
 };
@@ -244,34 +251,7 @@ describe('finish plan --current-only scope', () => {
     const other = managedPath('other');
     await git(dir, 'worktree', 'add', '-b', 'owned', owned);
     await git(dir, 'worktree', 'add', '-b', 'other', other);
-    ghFixture(
-      [
-        'pr',
-        'list',
-        '--repo',
-        'virtusize/aoyama',
-        '--head',
-        'owned',
-        '--state',
-        'merged',
-        '--limit',
-        '100',
-        '--json',
-        'number,url,headRefName,headRefOid,mergeCommit,mergedAt,state,isCrossRepository',
-      ],
-      JSON.stringify([
-        {
-          headRefName: 'owned',
-          headRefOid: head,
-          isCrossRepository: false,
-          mergeCommit: { oid: head },
-          mergedAt: '2026-11-01T10:00:00Z',
-          number: 9,
-          state: 'MERGED',
-          url: 'https://github.com/virtusize/aoyama/pull/9',
-        },
-      ]),
-    );
+    prListFixture('owned', mergedPr('owned', head, 9));
     const plan = await planned('--repo', dir, '--current', target, '--owned', owned, '--current-only');
     expect({ candidates: plan.candidates.map(candidate => candidate.path).toSorted(), keep: plan.keep }).toStrictEqual({ candidates: [owned, target].toSorted(), keep: [] });
     expect(ghLog().filter(line => line.includes('--head other'))).toStrictEqual([]);
@@ -338,34 +318,7 @@ describe('finish readiness and command conditions', () => {
     const pending = managedPath('pending-delivery');
     await git(dir, 'worktree', 'add', '-b', 'pending-delivery', pending);
     const merge = 'd'.repeat(40);
-    ghFixture(
-      [
-        'pr',
-        'list',
-        '--repo',
-        'virtusize/aoyama',
-        '--head',
-        'pending-delivery',
-        '--state',
-        'merged',
-        '--limit',
-        '100',
-        '--json',
-        'number,url,headRefName,headRefOid,mergeCommit,mergedAt,state,isCrossRepository',
-      ],
-      JSON.stringify([
-        {
-          headRefName: 'pending-delivery',
-          headRefOid: head,
-          isCrossRepository: false,
-          mergeCommit: { oid: merge },
-          mergedAt: '2026-11-01T10:00:00Z',
-          number: 8,
-          state: 'MERGED',
-          url: 'https://github.com/virtusize/aoyama/pull/8',
-        },
-      ]),
-    );
+    prListFixture('pending-delivery', mergedPr('pending-delivery', head, 8, merge));
     ghFixture(
       ['api', `repos/virtusize/aoyama/git/trees/${merge}?recursive=1`],
       JSON.stringify({ sha: merge, tree: [{ mode: '100644', path: '.github/workflows/delivery.yml', sha: 'e'.repeat(40), type: 'blob' }], truncated: false }),
@@ -434,23 +387,7 @@ describe('finish readiness and command conditions', () => {
 
   it('keeps targets when merged PR response is invalid or unavailable', async () => {
     const { dir, target } = await fixture();
-    ghFixture(
-      [
-        'pr',
-        'list',
-        '--repo',
-        'virtusize/aoyama',
-        '--head',
-        'delivered',
-        '--state',
-        'merged',
-        '--limit',
-        '100',
-        '--json',
-        'number,url,headRefName,headRefOid,mergeCommit,mergedAt,state,isCrossRepository',
-      ],
-      '{}',
-    );
+    prListFixture('delivered', '{}');
     const result = await planned('--repo', dir, '--current', target);
     expect(result.candidates).toStrictEqual([]);
     expect(result.keep).toContainEqual(expect.objectContaining({ code: 'gh_failed', path: target }));
