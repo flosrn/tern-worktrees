@@ -471,5 +471,19 @@ export const postMergeReady = async (repo: string, proof: FinishPullRequest): Pr
   }
 };
 
-/** A recent Watchdog receipt that adopts this merge proves delivery. Without one, the workflows on GitHub must prove it. */
-export const deliveryReady = async (repo: string, proof: FinishPullRequest): Promise<boolean> => watchdogAdopted(repo, proof) || (await postMergeReady(repo, proof));
+/**
+ * A recent Watchdog receipt with the verdict `adopted` proves the CI of this merge, but not its deploy. With one, the runs of the merge
+ * commit must still all be successful or canceled: a run that failed, stopped at its time limit or still runs refuses, and a missing run does not. Without
+ * a receipt, the workflows on GitHub must prove the delivery.
+ */
+export const deliveryReady = async (repo: string, proof: FinishPullRequest): Promise<boolean> => {
+  if (!watchdogAdopted(repo, proof)) {
+    return await postMergeReady(repo, proof);
+  }
+  try {
+    const executions = await readRuns(repo, proof.mergeCommit);
+    return executions.every(execution => successful(execution) || (execution.status === 'completed' && execution.conclusion === 'cancelled'));
+  } catch {
+    return false;
+  }
+};

@@ -19,6 +19,7 @@ import {
   useSandbox,
   writeTernLs,
   writeTernLsRaw,
+  writeWatchdogPass,
 } from './helpers.ts';
 
 // SAFETY: the plan command returns the public FinishPlan contract.
@@ -338,16 +339,16 @@ describe('finish readiness and command conditions', () => {
     ghFixture(['api', `repos/virtusize/aoyama/git/trees/${head}?recursive=1`], '{}');
     const result = await planned('--repo', dir, '--current', target);
     expect(result.ready).toBeFalsy();
-    expect(result.warnings).toContain('Post-merge workflows are pending, failed, or their success cannot be proven, and no fresh Watchdog receipt adopts the merge.');
+    expect(result.warnings).toContain('Post-merge workflows are pending or failed, or neither GitHub nor a recent Watchdog receipt proves their success.');
   });
 
-  it('offers a delivered worktree whose Watchdog receipt adopts the merge when GitHub cannot prove its workflows', async () => {
+  it('offers a delivered worktree whose Watchdog receipt has the verdict adopted when GitHub cannot prove its workflows and the merge commit has only a canceled run', async () => {
     const { dir, target, head } = await fixture();
     ghFixture(['api', `repos/virtusize/aoyama/git/trees/${head}?recursive=1`], '{}');
-    const watchdog = process.env.TERN_WT_WATCHDOG_DIR ?? '';
-    mkdirSync(watchdog, { recursive: true });
-    const receipt = { branch: 'delivered', efforts: [], head, pr: 7, promoted: head, reason: 'CI verte', state: 'MERGED', verdict: 'adopted' };
-    writeFileSync(path.join(watchdog, 'last.json'), JSON.stringify({ anomalies: [], prs: { 'virtusize/aoyama': [receipt] }, version: 1 }));
+    const canceled = { conclusion: 'cancelled', event: 'push', head_branch: 'main', head_sha: head, id: 1, run_attempt: 1, status: 'completed', workflow_id: 1 };
+    ghFixture(['api', `repos/virtusize/aoyama/actions/runs?head_sha=${head}&per_page=100&page=1`], JSON.stringify({ total_count: 1, workflow_runs: [canceled] }));
+    const receipt = { branch: 'delivered', head, pr: 7, promoted: head, reason: 'CI verte', state: 'MERGED', verdict: 'adopted' };
+    writeWatchdogPass({ prs: { 'virtusize/aoyama': [receipt] } });
     const result = await planned('--repo', dir, '--current', target);
     expect({ candidates: result.candidates.map(candidate => candidate.path), ready: result.ready, warnings: result.warnings }).toStrictEqual({
       candidates: [target],

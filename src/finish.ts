@@ -84,10 +84,10 @@ const finishReadiness = async (state: StoredFinish, github: string | null): Prom
   if (own.length === 0 || github === null) {
     return;
   }
-  const workflows = await Promise.all(own.map(async candidate => await deliveryReady(github, candidate.pr)));
-  state.ready = workflows.every(Boolean);
+  const delivered = await Promise.all(own.map(async candidate => await deliveryReady(github, candidate.pr)));
+  state.ready = delivered.every(Boolean);
   if (!state.ready) {
-    state.warnings.push('Post-merge workflows are pending, failed, or their success cannot be proven, and no fresh Watchdog receipt adopts the merge.');
+    state.warnings.push('Post-merge workflows are pending or failed, or neither GitHub nor a recent Watchdog receipt proves their success.');
   }
 };
 

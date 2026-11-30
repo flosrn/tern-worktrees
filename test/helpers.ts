@@ -226,6 +226,41 @@ export const ghFixture = (args: string[], body: string): void => {
   writeFileSync(path.join(activeSandbox().ghDir, `${key}.json`), body);
 };
 
+/** A `prs` entry of the Watchdog's `last.json`. */
+export interface WatchdogReceipt {
+  branch: string;
+  head: string;
+  pr: number;
+  promoted: string | null;
+  reason: string;
+  state: string;
+  verdict: string | null;
+}
+
+/** An `anomalies` entry of the Watchdog's `last.json`. */
+export interface WatchdogFinding {
+  department: string;
+  effort: string;
+  finding: string;
+  ids: { pr?: number | null; repo: string; sha: string; workflow: string };
+  type: string;
+}
+
+/** The parts of the Watchdog's `last.json` that a test sets. */
+export interface WatchdogPass {
+  anomalies?: WatchdogFinding[];
+  prs?: Record<string, WatchdogReceipt[]>;
+}
+
+/** Writes `pass` as the Watchdog's `last.json` in the sandbox, with `version: 1` and empty `anomalies` unless `pass` sets them. Returns the file path. */
+export const writeWatchdogPass = (pass: WatchdogPass): string => {
+  const { watchdogDir } = activeSandbox();
+  mkdirSync(watchdogDir, { recursive: true });
+  const file = path.join(watchdogDir, 'last.json');
+  writeFileSync(file, JSON.stringify({ anomalies: [], github: { calls: 1 }, runs: [], sent: [], version: 1, ...pass }));
+  return file;
+};
+
 interface CleanGraphNode {
   __typename: string;
   number: number;
