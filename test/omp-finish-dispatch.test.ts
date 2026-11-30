@@ -72,7 +72,7 @@ describe('OMP process dispatch contract', () => {
     h.savePlan();
     await h.tool({ action: 'ready' });
     const response = await h.emit('session_stop');
-    expect(response?.additionalContext).toContain('not ready');
+    expect(response?.additionalContext).toContain('Worktrees kept: no merged worktree to finish.');
     expect(response?.continue).toBeTruthy();
     expect(response?.additionalContext).toContain('active_process');
     expect(response?.additionalContext).toContain('The saved merge could not be verified.');
