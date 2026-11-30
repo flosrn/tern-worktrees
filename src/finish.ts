@@ -16,7 +16,7 @@ import { finishActivity } from './finish-processes.ts';
 import type { FinishActivity } from './finish-processes.ts';
 import { writeFinish } from './finish-store.ts';
 import type { StoredFinish } from './finish-store.ts';
-import { postMergeReady } from './finish-workflows.ts';
+import { deliveryReady } from './finish-workflows.ts';
 import { inspectItems } from './inspection-pool.ts';
 
 interface PlanOptions {
@@ -84,10 +84,10 @@ const finishReadiness = async (state: StoredFinish, github: string | null): Prom
   if (own.length === 0 || github === null) {
     return;
   }
-  const workflows = await Promise.all(own.map(async candidate => await postMergeReady(github, candidate.pr)));
-  state.ready = workflows.every(Boolean);
+  const delivered = await Promise.all(own.map(async candidate => await deliveryReady(github, candidate.pr)));
+  state.ready = delivered.every(Boolean);
   if (!state.ready) {
-    state.warnings.push('Post-merge workflows are pending, failed, or their success cannot be proven.');
+    state.warnings.push('Post-merge workflows are pending or failed, or neither GitHub nor a recent Watchdog receipt proves their success.');
   }
 };
 

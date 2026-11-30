@@ -268,7 +268,10 @@ export default function finishExtension(pi: FinishExtensionAPI): void {
       if (!nativeFinishAsk(pi)) {
         return { additionalContext: 'The real built-in ask is unavailable. Keep all worktrees and this tab; no teardown was armed.', continue: true };
       }
-      if (!plan.ready || plan.candidates.length === 0) {
+      if (plan.candidates.length === 0) {
+        return { additionalContext: `Worktrees kept: no worktree can be finished. ${JSON.stringify({ keep: plan.keep, warnings: plan.warnings })}`, continue: true };
+      }
+      if (!plan.ready) {
         return { additionalContext: `Worktrees kept: delivery is not ready. ${JSON.stringify({ keep: plan.keep, warnings: plan.warnings })}`, continue: true };
       }
       const form = finishForm(plan, state);

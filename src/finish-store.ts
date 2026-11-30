@@ -132,12 +132,10 @@ const causeCodes = {
 
 const isCauseCode = (value: unknown): value is FinishCauseCode => isString(value) && Object.hasOwn(causeCodes, value);
 
-const privatelyOwned = (stat: Stats): boolean => {
-  if (process.getuid !== undefined && stat.uid !== process.getuid()) {
-    return false;
-  }
-  return stat.mode % 0o100 === 0;
-};
+/** Tells if the current user owns the file of `stat`. Where the platform has no user IDs, each file counts as owned. */
+export const ownedByCurrentUser = (stat: Stats): boolean => process.getuid === undefined || stat.uid === process.getuid();
+
+const privatelyOwned = (stat: Stats): boolean => ownedByCurrentUser(stat) && stat.mode % 0o100 === 0;
 
 const privateDirectory = (dir: string): void => {
   mkdirSync(dir, { mode: 0o700, recursive: true });

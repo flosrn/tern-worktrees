@@ -1,4 +1,5 @@
 import type { FinishPullRequest } from './finish-types.ts';
+import { hasWatchdogReceipt } from './finish-receipt.ts';
 import { ghRun } from './github.ts';
 import { isJsonObject, isString } from './json.ts';
 import { run as runProcess } from './proc.ts';
@@ -465,6 +466,23 @@ export const postMergeReady = async (repo: string, proof: FinishPullRequest): Pr
     }
     addChains(workflows, executions, pull.base.ref, expected);
     return expectedComplete(executions, pull.base.ref, expected);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A recent Watchdog receipt with the verdict `adopted` proves the CI of this merge, but not its deploy. With one, the runs of the merge
+ * commit must still all be successful or canceled: a run that failed, stopped at its time limit or still runs refuses, and a missing run does not. Without
+ * a receipt, the workflows on GitHub must prove the delivery.
+ */
+export const deliveryReady = async (repo: string, proof: FinishPullRequest): Promise<boolean> => {
+  if (!hasWatchdogReceipt(repo, proof)) {
+    return await postMergeReady(repo, proof);
+  }
+  try {
+    const executions = await readRuns(repo, proof.mergeCommit);
+    return executions.every(execution => successful(execution) || (execution.status === 'completed' && execution.conclusion === 'cancelled'));
   } catch {
     return false;
   }

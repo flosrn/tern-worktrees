@@ -16,6 +16,9 @@ export const envVar = (name: string): string | undefined => {
 /** The home directory of the user: `$HOME`, else the one the OS reports. */
 export const userHome = (): string => envVar('HOME') ?? homedir();
 
+/** The state directory of the Factory Watchdog, whose `last.json` holds its delivery receipts: `$TERN_WT_WATCHDOG_DIR`, else `~/.local/state/factory-watchdog`. The Watchdog does not read `XDG_STATE_HOME`. */
+export const watchdogDir = (): string => envVar('TERN_WT_WATCHDOG_DIR') ?? path.join(userHome(), '.local', 'state', 'factory-watchdog');
+
 const ternStateDir = (platform: NodeJS.Platform): string => {
   const configured = envVar('TERN_CONFIG_DIR');
   if (configured !== undefined) {
