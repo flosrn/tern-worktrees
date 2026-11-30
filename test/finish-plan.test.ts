@@ -203,6 +203,81 @@ describe('finish planning conditions', () => {
   });
 });
 
+describe('finish plan --current-only scope', () => {
+  beforeEach(() => {
+    useSandbox();
+    writeTernLs({});
+  });
+
+  it('examines the owned worktrees with --current-only from the main checkout, and no other worktree', async () => {
+    const { dir, target } = await fixture();
+    const other = managedPath('other');
+    await git(dir, 'worktree', 'add', '-b', 'other', other);
+    const plan = await planned('--repo', dir, '--current', dir, '--owned', target, '--current-only');
+    expect({ candidates: plan.candidates.map(candidate => candidate.path), current: plan.current, keep: plan.keep }).toStrictEqual({
+      candidates: [target],
+      current: null,
+      keep: [],
+    });
+    expect(ghLog().filter(line => line.includes('--head other'))).toStrictEqual([]);
+  });
+
+  it('keeps an owned main checkout once with --current-only', async () => {
+    const { dir } = await fixture();
+    const plan = await planned('--repo', dir, '--current', dir, '--owned', dir, '--current-only');
+    expect({ candidates: plan.candidates, keep: plan.keep }).toStrictEqual({ candidates: [], keep: [{ code: 'not_managed', path: dir }] });
+  });
+
+  it('keeps an owned and excluded worktree as retained with --current-only, before any merged-proof call', async () => {
+    const { dir, target } = await fixture();
+    const plan = await planned('--repo', dir, '--current', dir, '--owned', target, '--exclude', target, '--current-only');
+    expect({ candidates: plan.candidates, githubCalls: ghLog(), keep: plan.keep }).toStrictEqual({
+      candidates: [],
+      githubCalls: [],
+      keep: [{ code: 'retained', path: target }],
+    });
+  });
+
+  it('examines the current and the owned worktrees with --current-only from a worktree, and no other worktree', async () => {
+    const { dir, head, target } = await fixture();
+    const owned = managedPath('owned');
+    const other = managedPath('other');
+    await git(dir, 'worktree', 'add', '-b', 'owned', owned);
+    await git(dir, 'worktree', 'add', '-b', 'other', other);
+    ghFixture(
+      [
+        'pr',
+        'list',
+        '--repo',
+        'virtusize/aoyama',
+        '--head',
+        'owned',
+        '--state',
+        'merged',
+        '--limit',
+        '100',
+        '--json',
+        'number,url,headRefName,headRefOid,mergeCommit,mergedAt,state,isCrossRepository',
+      ],
+      JSON.stringify([
+        {
+          headRefName: 'owned',
+          headRefOid: head,
+          isCrossRepository: false,
+          mergeCommit: { oid: head },
+          mergedAt: '2026-11-01T10:00:00Z',
+          number: 9,
+          state: 'MERGED',
+          url: 'https://github.com/virtusize/aoyama/pull/9',
+        },
+      ]),
+    );
+    const plan = await planned('--repo', dir, '--current', target, '--owned', owned, '--current-only');
+    expect({ candidates: plan.candidates.map(candidate => candidate.path).toSorted(), keep: plan.keep }).toStrictEqual({ candidates: [owned, target].toSorted(), keep: [] });
+    expect(ghLog().filter(line => line.includes('--head other'))).toStrictEqual([]);
+  });
+});
+
 describe('finish owned registration boundaries', () => {
   beforeEach(() => {
     useSandbox();
