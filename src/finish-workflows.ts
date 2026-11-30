@@ -1,4 +1,5 @@
 import type { FinishPullRequest } from './finish-types.ts';
+import { watchdogAdopted } from './finish-receipt.ts';
 import { ghRun } from './github.ts';
 import { isJsonObject, isString } from './json.ts';
 import { run as runProcess } from './proc.ts';
@@ -469,3 +470,6 @@ export const postMergeReady = async (repo: string, proof: FinishPullRequest): Pr
     return false;
   }
 };
+
+/** A recent Watchdog receipt that adopts this merge proves delivery. Without one, the workflows on GitHub must prove it. */
+export const deliveryReady = async (repo: string, proof: FinishPullRequest): Promise<boolean> => watchdogAdopted(repo, proof) || (await postMergeReady(repo, proof));

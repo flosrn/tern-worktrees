@@ -50,6 +50,8 @@ export interface Sandbox {
   ompDir: string;
   ompLog: string;
   tmp: string;
+  /** The Watchdog state directory, whose `last.json` holds the delivery receipts. Created by the test that writes one. */
+  watchdogDir: string;
 }
 
 const activeSandbox = (): Sandbox => {
@@ -72,6 +74,7 @@ export const useSandbox = (): Sandbox => {
     ternDir: path.join(root, 'tern'),
     ternLog: path.join(root, 'tern.log'),
     tmp: path.join(root, 'tmp'),
+    watchdogDir: path.join(root, 'watchdog'),
     wtHome: path.join(root, 'tern-wt'),
   };
   for (const dir of [sandbox.configDir, sandbox.ghDir, sandbox.ompDir, sandbox.pluginData, sandbox.ternDir, sandbox.tmp]) {
@@ -81,6 +84,7 @@ export const useSandbox = (): Sandbox => {
   writeFileSync(gitConfig, '');
   vi.stubEnv('XDG_STATE_HOME', path.join(root, 'state'));
   vi.stubEnv('TERN_WT_HOME', sandbox.wtHome);
+  vi.stubEnv('TERN_WT_WATCHDOG_DIR', sandbox.watchdogDir);
   vi.stubEnv('TERN_PLUGIN_DATA', sandbox.pluginData);
   vi.stubEnv('TERN_PANE', '');
   vi.stubEnv('TERN_WT_PROC_ROOT', path.join(root, 'proc'));

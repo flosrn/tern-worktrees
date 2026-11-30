@@ -338,7 +338,22 @@ describe('finish readiness and command conditions', () => {
     ghFixture(['api', `repos/virtusize/aoyama/git/trees/${head}?recursive=1`], '{}');
     const result = await planned('--repo', dir, '--current', target);
     expect(result.ready).toBeFalsy();
-    expect(result.warnings).toContain('Post-merge workflows are pending, failed, or their success cannot be proven.');
+    expect(result.warnings).toContain('Post-merge workflows are pending, failed, or their success cannot be proven, and no fresh Watchdog receipt adopts the merge.');
+  });
+
+  it('offers a delivered worktree whose Watchdog receipt adopts the merge when GitHub cannot prove its workflows', async () => {
+    const { dir, target, head } = await fixture();
+    ghFixture(['api', `repos/virtusize/aoyama/git/trees/${head}?recursive=1`], '{}');
+    const watchdog = process.env.TERN_WT_WATCHDOG_DIR ?? '';
+    mkdirSync(watchdog, { recursive: true });
+    const receipt = { branch: 'delivered', efforts: [], head, pr: 7, promoted: head, reason: 'CI verte', state: 'MERGED', verdict: 'adopted' };
+    writeFileSync(path.join(watchdog, 'last.json'), JSON.stringify({ anomalies: [], prs: { 'virtusize/aoyama': [receipt] }, version: 1 }));
+    const result = await planned('--repo', dir, '--current', target);
+    expect({ candidates: result.candidates.map(candidate => candidate.path), ready: result.ready, warnings: result.warnings }).toStrictEqual({
+      candidates: [target],
+      ready: true,
+      warnings: [],
+    });
   });
 
   it('keeps targets when merged PR response is invalid or unavailable', async () => {

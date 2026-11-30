@@ -168,6 +168,8 @@ In connected RPC mode, `ctx.shutdown()` does not exit omp while standard input s
 
 CI proof keeps `ready` false when workflow filters use unsupported glob syntax: `?`, `+`, `[]` or backslash escapes. Truncated API lists or diffs also prevent proof. A `workflow_run` run must match the merge commit SHA, configured event and branch. An earlier failed run at the same SHA also keeps `ready` false.
 
+A Watchdog receipt proves delivery before the CLI queries GitHub workflows. The receipt is the `prs` entry of `~/.local/state/factory-watchdog/last.json` (`$TERN_WT_WATCHDOG_DIR` sets a different directory). It counts only when the file changed in the last 10 minutes, its `version` is `1`, and the entry is the merged PR with the same number, head and merge commit, with the verdict `adopted`. A `promoted_checks_red` or `child_run_*` finding on that PR in the same file cancels it. Without such a receipt, the GitHub workflow check above gives the result. The Watchdog reports a failed, skipped or unobserved deploy as a finding, not as a positive receipt. Thus a deploy that runs at the time of the check does not cancel an adoption.
+
 An automatic check that cannot offer consent is consumed for that delivery episode, also after restart. The session can finish its report without the same continuation loop. An explicit `worktree_finish` call with `action: ready` examines readiness again. It does not grant consent.
 
 Report these limits as missing proof. Do not claim that no workflow applies. Keep the worktrees when proof is unavailable.
