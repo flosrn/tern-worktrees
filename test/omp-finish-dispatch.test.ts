@@ -4,7 +4,7 @@ import { askInput, askReply, FinishHost, host } from './omp-finish-host.ts';
 import { tempDir, tmpRepo, useSandbox } from './helpers.ts';
 
 describe('OMP process dispatch contract', () => {
-  it('plans only the current worktree at session start and at delivery', async () => {
+  it('plans only the current and registered worktrees at session start and at delivery', async () => {
     const h = await host();
     await h.tool({ action: 'ready' });
     await h.emit('session_stop');

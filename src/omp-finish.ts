@@ -86,7 +86,7 @@ export default function finishExtension(pi: FinishExtensionAPI): void {
     for (const retained of state.retained ?? []) {
       args.push('--exclude', retained);
     }
-    // Session start and delivery record this worktree. A plan of all worktrees can pass the 25 s limit.
+    // Session start and delivery record the current and registered worktrees. A plan of all worktrees can pass the 25 s limit.
     args.push('--current-only');
     return parseFinishPlan(await command(args, ctx));
   };
