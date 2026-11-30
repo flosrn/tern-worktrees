@@ -252,15 +252,15 @@ describe('Watchdog receipt owner and location', () => {
 
   it('gives no receipt for a relative Watchdog directory once the working directory is removed', async () => {
     receipts([adopted]);
-    const start = process.cwd();
-    const removed = tempDir('cwd');
-    process.chdir(removed);
-    rmSync(removed, { recursive: true });
+    // Stryker runs Vitest in worker threads, where process.chdir is refused: stub the error of a removed working directory.
+    const cwd = vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw Object.assign(new Error('ENOENT: process.cwd failed'), { code: 'ENOENT', syscall: 'uv_cwd' });
+    });
     vi.stubEnv('TERN_WT_WATCHDOG_DIR', 'watchdog');
     try {
       await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
     } finally {
-      process.chdir(start);
+      cwd.mockRestore();
     }
   });
 
