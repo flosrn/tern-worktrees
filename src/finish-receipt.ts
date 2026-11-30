@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isJsonObject, isString } from './json.ts';
 import { watchdogDir } from './paths.ts';
 import type { FinishPullRequest } from './finish-types.ts';
+import { ownedByCurrentUser } from './finish-store.ts';
 
 /** The Watchdog writes `last.json` after each pass, by default at 120 s intervals. An older file shows that it stopped, so its verdicts can be out of date. */
 const RECEIPT_MAX_AGE_MS = 10 * 60_000;
@@ -77,7 +78,7 @@ const parseReceipts = (raw: RawReceipts): Receipts | null => {
 
 /** A file of the current user, not a symbolic link, that group and others cannot write, written in the last {@link RECEIPT_MAX_AGE_MS}. */
 const trustedFile = (stat: Stats): boolean => {
-  if (!stat.isFile() || (process.getuid !== undefined && stat.uid !== process.getuid())) {
+  if (!stat.isFile() || !ownedByCurrentUser(stat)) {
     return false;
   }
   // The group-write and other-write permission bits.
