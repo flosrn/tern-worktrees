@@ -4,9 +4,12 @@ import { askInput, askReply, FinishHost, host } from './omp-finish-host.ts';
 import { tempDir, tmpRepo, useSandbox } from './helpers.ts';
 
 describe('OMP process dispatch contract', () => {
-  it('plans only the current worktree at session start', async () => {
+  it('plans only the current worktree at session start and at delivery', async () => {
     const h = await host();
-    expect(h.calls().find(call => call[1] === 'plan')).toContain('--current-only');
+    await h.tool({ action: 'ready' });
+    await h.emit('session_stop');
+    const plans = h.calls().filter(call => call[1] === 'plan');
+    expect(plans.map(call => call.includes('--current-only'))).toStrictEqual([true, true]);
   });
 
   it('pins the checkout, caller identity and execution deadlines at each process boundary', async () => {
@@ -29,7 +32,7 @@ describe('OMP process dispatch contract', () => {
     });
     expect(calls.find(([command]) => command === 'git')).toStrictEqual(['git', ['-C', h.ctx.cwd, 'rev-parse', '--show-toplevel'], { cwd: h.ctx.cwd, timeout: 10_000 }]);
     expect(calls.find(([, args]) => args[1] === 'plan')?.slice(1)).toStrictEqual([
-      ['finish', 'plan', '--repo', h.ctx.cwd, '--current', h.ctx.cwd, '--pid', String(process.pid), '--session', 'session-1'],
+      ['finish', 'plan', '--repo', h.ctx.cwd, '--current', h.ctx.cwd, '--pid', String(process.pid), '--session', 'session-1', '--current-only'],
       { cwd: h.ctx.cwd, timeout: 25_000 },
     ]);
     expect(calls.find(([, args]) => args[1] === 'arm')?.[2]).toStrictEqual({ cwd: h.ctx.cwd, timeout: 25_000 });
