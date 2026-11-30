@@ -1,9 +1,9 @@
-import { chmodSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vite-plus/test';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { deliveryReady } from '../src/finish-workflows.ts';
 import { api, configure, merge, proof, repo, runs, workflowRun } from './finish-workflow-fixture.ts';
-import { ghLog, useSandbox, writeWatchdogPass } from './helpers.ts';
+import { ghLog, tempDir, useSandbox, writeWatchdogPass } from './helpers.ts';
 import type { WatchdogFinding, WatchdogPass, WatchdogReceipt } from './helpers.ts';
 
 const adopted: WatchdogReceipt = { branch: 'feature', head: proof.headRefOid, pr: proof.number, promoted: merge, reason: 'CI verte', state: 'MERGED', verdict: 'adopted' };
@@ -27,7 +27,7 @@ const sandbox = (): void => {
 describe('Watchdog receipt and the runs of the merge commit', () => {
   beforeEach(sandbox);
 
-  it('accepts a delivered worktree whose recent Watchdog receipt adopts its head and merge commit, reading only the runs of the merge commit', async () => {
+  it('accepts a delivered worktree whose recent Watchdog receipt has the verdict adopted for its head and merge commit, reading only the runs of the merge commit', async () => {
     receipts([adopted]);
     await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
     expect(ghLog().filter(call => !call.includes(`actions/runs?head_sha=${merge}`))).toStrictEqual([]);
@@ -36,7 +36,7 @@ describe('Watchdog receipt and the runs of the merge commit', () => {
   it.each([
     { label: 'no run at all', values: [] },
     { label: 'a successful build next to a canceled deploy', values: [workflowRun(), workflowRun(2, { conclusion: 'cancelled', event: 'workflow_run' })] },
-  ])('forgives missing and canceled runs with an adopting receipt: $label', async ({ values }) => {
+  ])('forgives missing and canceled runs with a receipt whose verdict is adopted: $label', async ({ values }) => {
     runs(...values);
     receipts([adopted]);
     await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
@@ -139,8 +139,8 @@ describe('Watchdog receipt file', () => {
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
-  it('does not take a receipt file that other users can write as proof', async () => {
-    chmodSync(receipts([adopted]), 0o666);
+  it.each([0o664, 0o646])('does not take a receipt file whose mode %o lets others write it as proof', async mode => {
+    chmodSync(receipts([adopted]), mode);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
@@ -158,8 +158,49 @@ describe('Watchdog receipt file', () => {
     JSON.stringify({ anomalies: [], prs: { [repo]: [adopted] }, version: 2 }),
     JSON.stringify({ anomalies: 'none', prs: { [repo]: [adopted] }, version: 1 }),
     JSON.stringify({ anomalies: [], prs: [adopted], version: 1 }),
+    JSON.stringify({ anomalies: [], prs: { [repo]: adopted }, version: 1 }),
+    JSON.stringify({ anomalies: [{ type: 'child_run_failed' }], prs: { [repo]: [adopted] }, version: 1 }),
   ])('does not take an unreadable receipt file as proof: %s', async text => {
     writeFileSync(receipts([]), text);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+});
+
+describe('Watchdog receipt owner and location', () => {
+  beforeEach(sandbox);
+
+  it('does not take a receipt file of another user as proof', async () => {
+    receipts([adopted]);
+    const uid = process.getuid?.() ?? 0;
+    const spy = vi.spyOn(process, 'getuid').mockReturnValue(uid + 1);
+    try {
+      await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([0o775, 0o757])('does not take a receipt in a directory whose mode %o lets others write it as proof', async mode => {
+    receipts([adopted]);
+    chmodSync(watchdog, mode);
+    await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+
+  it('does not follow a Watchdog directory that is a symbolic link', async () => {
+    receipts([adopted]);
+    const moved = `${watchdog}-real`;
+    renameSync(watchdog, moved);
+    symlinkSync(moved, watchdog);
+    await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+
+  it('reads the receipt from ~/.local/state/factory-watchdog when no directory is set', async () => {
+    const home = tempDir('home');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', '');
+    watchdog = path.join(home, '.local', 'state', 'factory-watchdog');
+    mkdirSync(watchdog, { mode: 0o700, recursive: true });
+    writeFileSync(path.join(watchdog, 'last.json'), JSON.stringify({ anomalies: [], prs: { [repo]: [adopted] }, version: 1 }), { mode: 0o600 });
+    await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
   });
 });

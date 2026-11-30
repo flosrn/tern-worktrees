@@ -255,9 +255,9 @@ export interface WatchdogPass {
 /** Writes `pass` as the Watchdog's `last.json` in the sandbox, with `version: 1` and empty `anomalies` unless `pass` sets them. Returns the file path. */
 export const writeWatchdogPass = (pass: WatchdogPass): string => {
   const { watchdogDir } = activeSandbox();
-  mkdirSync(watchdogDir, { recursive: true });
+  mkdirSync(watchdogDir, { mode: 0o700, recursive: true });
   const file = path.join(watchdogDir, 'last.json');
-  writeFileSync(file, JSON.stringify({ anomalies: [], github: { calls: 1 }, runs: [], sent: [], version: 1, ...pass }));
+  writeFileSync(file, JSON.stringify({ anomalies: [], github: { calls: 1 }, runs: [], sent: [], version: 1, ...pass }), { mode: 0o600 });
   return file;
 };
 

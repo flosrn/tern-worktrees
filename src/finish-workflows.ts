@@ -1,5 +1,5 @@
 import type { FinishPullRequest } from './finish-types.ts';
-import { watchdogAdopted } from './finish-receipt.ts';
+import { hasWatchdogReceipt } from './finish-receipt.ts';
 import { ghRun } from './github.ts';
 import { isJsonObject, isString } from './json.ts';
 import { run as runProcess } from './proc.ts';
@@ -477,7 +477,7 @@ export const postMergeReady = async (repo: string, proof: FinishPullRequest): Pr
  * a receipt, the workflows on GitHub must prove the delivery.
  */
 export const deliveryReady = async (repo: string, proof: FinishPullRequest): Promise<boolean> => {
-  if (!watchdogAdopted(repo, proof)) {
+  if (!hasWatchdogReceipt(repo, proof)) {
     return await postMergeReady(repo, proof);
   }
   try {
