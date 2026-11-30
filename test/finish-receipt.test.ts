@@ -1,5 +1,8 @@
-import { chmodSync, mkdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import fs, { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { deliveryReady } from '../src/finish-workflows.ts';
 import { api, configure, merge, proof, repo, runs, workflowRun } from './finish-workflow-fixture.ts';
@@ -15,6 +18,33 @@ const finding = (type: string, ids: Partial<WatchdogFinding['ids']> = {}): Watch
   type,
 });
 const receipts = (entries: WatchdogReceipt[], extra: WatchdogPass = {}): string => writeWatchdogPass({ prs: { [repo]: entries }, ...extra });
+/** The modes of a test, each after the octal form that its title shows. */
+const modes = (...values: number[]): [string, number][] => values.map(mode => [`0o${mode.toString(8)}`, mode]);
+
+/** Runs `check` while each `lstat` and `fstat` of `target` gives a different owner than the current user. */
+const ownedByAnother = async (target: string, check: () => Promise<void>): Promise<void> => {
+  const { dev, ino } = fs.lstatSync(target);
+  const foreign = <T>(found: T): T => {
+    if (found instanceof fs.Stats && found.dev === dev && found.ino === ino) {
+      found.uid += 1;
+    }
+    return found;
+  };
+  const { fstatSync, lstatSync } = fs;
+  const spies = [
+    vi.spyOn(fs, 'lstatSync').mockImplementation((file, options) => foreign(lstatSync(file, options))),
+    vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => foreign(fstatSync(fd, options))),
+  ];
+  syncBuiltinESMExports();
+  try {
+    await check();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+    syncBuiltinESMExports();
+  }
+};
 
 let watchdog = '';
 const sandbox = (): void => {
@@ -48,13 +78,13 @@ describe('Watchdog receipt and the runs of the merge commit', () => {
     { conclusion: 'action_required', status: 'completed' },
     { conclusion: null, status: 'in_progress' },
     { conclusion: null, status: 'queued' },
-  ])('refuses an adopting receipt while a run of the merge commit failed or still runs: %j', async state => {
+  ])('refuses a receipt whose verdict is adopted while a run of the merge commit failed or still runs: %j', async state => {
     runs(workflowRun(), workflowRun(2, { event: 'workflow_run', ...state }));
     receipts([adopted]);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
-  it('refuses an adopting receipt when GitHub cannot list the runs of the merge commit', async () => {
+  it('refuses a receipt whose verdict is adopted when GitHub cannot list the runs of the merge commit', async () => {
     api(`actions/runs?head_sha=${merge}&per_page=100&page=1`, { total_count: 'many' });
     receipts([adopted]);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
@@ -92,25 +122,25 @@ describe('Watchdog receipt matching', () => {
     { promoted: 'c'.repeat(40) },
     { promoted: null },
     { pr: proof.number + 1 },
-  ])('does not take a receipt that does not adopt this merge as proof: %j', async change => {
+  ])('does not take a receipt without the verdict adopted for this merge as proof: %j', async change => {
     receipts([{ ...adopted, ...change }]);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
   it.each(['promoted_checks_red', 'child_run_failed', 'child_run_skipped', 'child_run_unobserved', 'child_run_timed_out'])(
-    'does not take an adoption whose PR has a %s finding as proof',
+    'does not take a receipt whose verdict is adopted as proof when its PR has a %s finding',
     async type => {
       receipts([adopted], { anomalies: [finding(type)] });
       await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
     },
   );
 
-  it('keeps an adoption whose PR has only findings that are not about its CI or deploy', async () => {
+  it('keeps a receipt whose verdict is adopted when its PR has only findings that are not about its CI or deploy', async () => {
     receipts([adopted], { anomalies: [finding('risky_pr_unreviewed'), finding('pr_checks_red')] });
     await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
   });
 
-  it('keeps an adoption whose findings name another PR', async () => {
+  it('keeps a receipt whose verdict is adopted when its findings name another PR', async () => {
     receipts([adopted], { anomalies: [finding('child_run_failed', { pr: proof.number + 1 })] });
     await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
   });
@@ -139,7 +169,7 @@ describe('Watchdog receipt file', () => {
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
 
-  it.each([0o664, 0o646])('does not take a receipt file whose mode %o lets others write it as proof', async mode => {
+  it.each(modes(0o664, 0o646))('does not take a receipt file whose mode %s lets others write it as proof', async (_octal, mode) => {
     chmodSync(receipts([adopted]), mode);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
   });
@@ -150,6 +180,22 @@ describe('Watchdog receipt file', () => {
     renameSync(file, target);
     symlinkSync(target, file);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+
+  it('does not wait for a writer on a receipt file that is a FIFO', async () => {
+    const file = receipts([adopted]);
+    rmSync(file);
+    execFileSync('/usr/bin/mkfifo', [file]);
+    // A reader that waits for a writer returns only when this writer opens the FIFO, after `writerStartMs`.
+    const writerStartMs = 5000;
+    const writer = spawn('/bin/sh', ['-c', `sleep ${writerStartMs / 1000}; : > "$0"`, file], { stdio: 'ignore' });
+    const started = performance.now();
+    try {
+      await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+      expect(performance.now() - started).toBeLessThan(writerStartMs);
+    } finally {
+      writer.kill('SIGKILL');
+    }
   });
 
   it.each([
@@ -170,17 +216,20 @@ describe('Watchdog receipt owner and location', () => {
   beforeEach(sandbox);
 
   it('does not take a receipt file of another user as proof', async () => {
-    receipts([adopted]);
-    const uid = process.getuid?.() ?? 0;
-    const spy = vi.spyOn(process, 'getuid').mockReturnValue(uid + 1);
-    try {
+    const file = receipts([adopted]);
+    await ownedByAnother(file, async () => {
       await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
-    } finally {
-      spy.mockRestore();
-    }
+    });
   });
 
-  it.each([0o775, 0o757])('does not take a receipt in a directory whose mode %o lets others write it as proof', async mode => {
+  it('does not take a receipt in a directory of another user as proof', async () => {
+    receipts([adopted]);
+    await ownedByAnother(watchdog, async () => {
+      await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+    });
+  });
+
+  it.each(modes(0o775, 0o757))('does not take a receipt in a directory whose mode %s lets others write it as proof', async (_octal, mode) => {
     receipts([adopted]);
     chmodSync(watchdog, mode);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
@@ -192,6 +241,21 @@ describe('Watchdog receipt owner and location', () => {
     renameSync(watchdog, moved);
     symlinkSync(moved, watchdog);
     await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+
+  it('does not follow a Watchdog directory that is a symbolic link given with a trailing slash', async () => {
+    receipts([adopted]);
+    const moved = `${watchdog}-real`;
+    renameSync(watchdog, moved);
+    symlinkSync(moved, watchdog);
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}/`);
+    await expect(deliveryReady(repo, proof)).resolves.toBeFalsy();
+  });
+
+  it('reads the receipt from a Watchdog directory given with a trailing slash', async () => {
+    receipts([adopted]);
+    vi.stubEnv('TERN_WT_WATCHDOG_DIR', `${watchdog}/`);
+    await expect(deliveryReady(repo, proof)).resolves.toBeTruthy();
   });
 
   it('reads the receipt from ~/.local/state/factory-watchdog when no directory is set', async () => {
