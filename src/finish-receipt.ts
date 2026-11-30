@@ -38,15 +38,15 @@ interface RawIds {
 
 /** What the last pass of the Watchdog tells about merged PRs. Each key starts with `owner/repo#number`, in lower case. */
 interface Receipts {
-  /** The merges with the verdict `adopted`, as `<key>@<head>:<promoted commit>`. */
-  delivered: Set<string>;
+  /** The merges with the verdict `adopted` (green CI on the promoted commit, or the local gate on a repo without CI), as `<key>@<head>:<promoted commit>`. */
+  ciProven: Set<string>;
   /** The PRs with a CI or deploy finding. */
   flagged: Set<string>;
 }
 
 const prKey = (repo: string, pr: number): string => `${repo.toLowerCase()}#${pr}`;
 
-const deliveredKey = (repo: string, entry: RawEntry): string | null => {
+const ciProvenKey = (repo: string, entry: RawEntry): string | null => {
   if (entry.state !== 'MERGED' || entry.verdict !== 'adopted' || !Number.isSafeInteger(entry.pr)) {
     return null;
   }
@@ -66,14 +66,14 @@ const parseReceipts = (raw: RawReceipts): Receipts | null => {
   if (raw.version !== 1 || !isJsonObject(raw.prs) || !Array.isArray(raw.anomalies)) {
     return null;
   }
-  const delivered = Object.entries(raw.prs).flatMap(([repo, list]) => {
+  const ciProven = Object.entries(raw.prs).flatMap(([repo, list]) => {
     const entries: unknown = list;
-    return Array.isArray(entries) ? entries.filter(isJsonObject).map(entry => deliveredKey(repo, entry)) : [];
+    return Array.isArray(entries) ? entries.filter(isJsonObject).map(entry => ciProvenKey(repo, entry)) : [];
   });
   const findings: unknown[] = raw.anomalies;
   const flagged = findings.filter(isJsonObject).map(finding => flaggedKey(finding));
   const flaggedKeys = new Set(flagged.filter(isString));
-  return flaggedKeys.has(UNATTRIBUTED) ? null : { delivered: new Set(delivered.filter(isString)), flagged: flaggedKeys };
+  return flaggedKeys.has(UNATTRIBUTED) ? null : { ciProven: new Set(ciProven.filter(isString)), flagged: flaggedKeys };
 };
 
 /** Tells if the group-write or the other-write permission bit of `stat` is set. */
@@ -89,8 +89,10 @@ const trustedFile = (stat: Stats): boolean => {
 
 /** Reads `last.json` through one descriptor, so the file that passes the checks is the file that is read. */
 const readReceipts = (): Receipts | null => {
-  const dir = watchdogDir();
   try {
+    // Resolve the path first: with a trailing slash or a last `.`, the check below follows a symbolic link and does not report it.
+    // In the try: a relative path needs the working directory, which can be removed.
+    const dir = path.resolve(watchdogDir());
     const dirStat = lstatSync(dir);
     if (!dirStat.isDirectory() || !ownedByCurrentUser(dirStat) || sharedWrite(dirStat)) {
       return null;
@@ -119,5 +121,5 @@ const readReceipts = (): Receipts | null => {
 export const hasWatchdogReceipt = (repo: string, proof: FinishPullRequest): boolean => {
   const receipts = readReceipts();
   const key = prKey(repo, proof.number);
-  return receipts !== null && receipts.delivered.has(`${key}@${proof.headRefOid}:${proof.mergeCommit}`) && !receipts.flagged.has(key);
+  return receipts !== null && receipts.ciProven.has(`${key}@${proof.headRefOid}:${proof.mergeCommit}`) && !receipts.flagged.has(key);
 };
