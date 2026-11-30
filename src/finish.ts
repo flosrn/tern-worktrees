@@ -27,7 +27,7 @@ interface PlanOptions {
   pid?: number;
   block?: number;
   session?: string;
-  /** Examines only the `current` worktree. From the main checkout, no worktree. */
+  /** Examines only the `current` worktree and the owned managed worktrees. */
   currentOnly?: boolean;
 }
 
@@ -133,14 +133,15 @@ export const planFinish = async (options: PlanOptions): Promise<FinishPlan> => {
     version: 2,
     warnings: [],
   };
+  const managedOwned = new Set(owned.filter(target => entries.some(entry => !entry.main && entry.path === target && worktreeOwner(root, repo, target) === 'tern')));
   for (const target of owned) {
-    if (!entries.some(entry => !entry.main && entry.path === target && worktreeOwner(root, repo, target) === 'tern')) {
+    if (!managedOwned.has(target)) {
       state.keep.push({ code: 'not_managed', path: target });
     }
   }
   const origin = await readOrigin(repo);
   const github = origin.github === null ? null : nameWithOwner(origin.github);
-  const examined = options.currentOnly === true ? entries.filter(entry => entry.path === current) : entries;
+  const examined = options.currentOnly === true ? entries.filter(entry => entry.path === current || managedOwned.has(entry.path)) : entries;
   await inspectItems(examined, async entry => {
     await planCandidate(state, entry, root, github);
   });

@@ -344,7 +344,7 @@ At the end of the turn, the extension runs `tern-wt enter --session <id> --fork 
 
 ### Finish a delivery
 
-At the real end of a delivery, the omp integration plans the current worktree with `finish plan --current-only` and offers three alternatives through omp 18.18.3's built-in `ask` HTML form:
+At the real end of a delivery, the omp integration plans the current worktree and the worktrees the run registered with `finish plan --current-only` and offers three alternatives through omp 18.18.3's built-in `ask` HTML form:
 
 - Remove the managed worktrees of this session or run that the plan includes.
 - Approve all candidates saved in that plan.
