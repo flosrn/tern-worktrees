@@ -692,15 +692,6 @@ local function failure_message(err: CliError, path: string): string
 	return table.concat(parts, " · ")
 end
 
-local function fnv1a(text: string): string
-	local h = 2166136261
-	for i = 1, #text do
-		h = bit32.bxor(h, string.byte(text, i))
-		h = (h * 403 + bit32.lshift(h, 24)) % 4294967296
-	end
-	return string.format("%08x", h)
-end
-
 local function learn_roots(res: ResolveResult)
 	for _, r in ipairs(res.repos or {}) do
 		if type(r.dir) == "string" then
@@ -1209,17 +1200,14 @@ local function create(
 	end)
 end
 
--- One pull request or branch of a `branches` answer, as the branch picker, the worktree rows and `create` see it.
--- `pickId` is the id of the picker item. The worktree row id is a hash of `rowKey`. `branch` is the branch name that
--- the progress toast shows.
+-- One pull request or branch of a `branches` answer, as the branch picker and `create` see it. `pickId` is the id of
+-- the picker item. `branch` is the branch name that the progress toast shows.
 type BranchTarget = {
 	pickId: string,
-	rowKey: string,
 	branch: string,
 	createArgs: { string },
 	checkout: Checkout,
 	pickLabel: string,
-	rowLabel: string,
 	detail: string?,
 	group: string,
 	icon: string,
@@ -1240,12 +1228,10 @@ local function branch_targets(res: BranchesResult): { BranchTarget }
 		local label = "#" .. n .. " " .. tostring(pr.title)
 		table.insert(targets, {
 			pickId = "pr:" .. n,
-			rowKey = "pr:" .. n,
 			branch = branch,
 			createArgs = { "--pr", n },
 			checkout = checkouts[branch] or "new",
 			pickLabel = label .. " · " .. branch,
-			rowLabel = label,
 			detail = nil,
 			group = "Pull requests",
 			icon = "merge",
@@ -1256,12 +1242,10 @@ local function branch_targets(res: BranchesResult): { BranchTarget }
 		local inWorktree = checkout == "worktree"
 		table.insert(targets, {
 			pickId = "b:" .. branch,
-			rowKey = branch,
 			branch = branch,
 			createArgs = { "--branch=" .. branch },
 			checkout = checkout,
 			pickLabel = branch,
-			rowLabel = branch .. (if inWorktree then " · worktree" else ""),
 			detail = if inWorktree then "worktree" else nil,
 			group = "Branches",
 			icon = "branch",
@@ -1503,7 +1487,8 @@ local function show_branch_picker(cx: WindowCx, root: string, res: BranchesResul
 	)
 end
 
--- Branches store: the `branches` answers of each repository root, which its worktree rows and its branch picker share.
+-- Branches store: the `branches` answers of each repository root, which its branch picker uses. A successful answer
+-- updates this store only. It registers no palette command.
 
 type BranchesRun = { startedAt: number, online: boolean, notify: boolean }
 -- The `branches` answers of one repository root. `answer` is the latest answer after `keep_last_prs`, and `online` is
@@ -1519,8 +1504,6 @@ type BranchesStore = {
 	openFor: number?,
 }
 local storeOfRoot: { [string]: BranchesStore } = {}
--- The ids of the worktree rows in the last `branches` answer of each repository root; `available` shows only these.
-local liveRowsOfRoot: { [string]: { [string]: true } } = {}
 
 -- The answer to keep after `res`: an offline answer keeps the pull requests and the default branch of `before`, and an
 -- online answer with `prsFailed` keeps the pull requests of `before`.
@@ -1544,49 +1527,6 @@ local function store_of(root: string): BranchesStore
 	return created
 end
 
--- Registers the worktree rows of `root` from `res`: one for each pull request and each branch. A row of `root` that is
--- not in `res` stops to show.
-local function register_rows(root: string, res: BranchesResult)
-	local name: string = if type(res.name) == "string" then res.name else basename(root)
-	local prefix = "wt-" .. fnv1a(root) .. "-"
-	local live: { [string]: true } = {}
-	local targets = branch_targets(res)
-	local nextTarget = 1
-	liveRowsOfRoot[root] = live
-	local function register_batch()
-		if liveRowsOfRoot[root] ~= live then
-			return
-		end
-		local last = math.min(nextTarget + 7, #targets)
-		for i = nextTarget, last do
-			local target = targets[i]
-			local id = prefix .. fnv1a(target.rowKey)
-			live[id] = true
-			tern.command({
-				id = id,
-				title = name .. ": " .. target.rowLabel,
-				icon = "branch",
-				group = "Worktrees",
-				available = function(cx: WindowCx): boolean
-					local rows = liveRowsOfRoot[root]
-					if rows == nil or rows[id] == nil then
-						return false
-					end
-					return focused_root(cx) == root
-				end,
-				run = function(cx: WindowCx)
-					create(cx, root, target.createArgs, target.branch, target.checkout)
-				end,
-			})
-		end
-		nextTarget = last + 1
-		if nextTarget <= #targets then
-			tern.timer(0, register_batch)
-		end
-	end
-	tern.timer(0, register_batch)
-end
-
 local function fetch_interval_ms(cx: WindowCx): number
 	local ok, minutes = pcall(function()
 		return cx.settings:get("git.auto_fetch_minutes")
@@ -1605,15 +1545,14 @@ local function network_due(cx: WindowCx, store: BranchesStore): boolean
 	return interval > 0 and (networkAt == nil or tern.now() - networkAt >= interval)
 end
 
--- Keeps the answer `res` of `run` in `store`, registers the worktree rows of `root` from it, opens the branch picker
--- of the press that waits for an online answer, and shows the toasts of `run`.
+-- Keeps the answer `res` of `run` in `store`, opens the branch picker of the press that waits for an online answer,
+-- and shows the toasts of `run`. The answer registers no palette command.
 local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, res: BranchesResult)
 	local hadOnline = store.online
 	local before = store.answer
 	local answer = keep_last_prs(before, res, run.online)
 	store.answer = answer
 	store.online = hadOnline or run.online
-	register_rows(root, answer)
 	local openFor = store.openFor
 	if store.online and openFor ~= nil then
 		store.openFor = nil
@@ -1712,7 +1651,7 @@ end
 --     `Branches loaded` for the first online answer, else a toast that tells if the picker items changed. A failed
 --     answer keeps the store answer. With toasts it shows `Branch refresh failed: <cause>` when the store has an online
 --     answer, else the error, and the waiting press stops. Then the run after it starts.
--- I6. The worktree rows register from each successful answer, of each run.
+-- I6. A successful answer goes into the store. It registers no palette command.
 local function request_branches(cx: WindowCx, root: string, online: boolean, notify: boolean)
 	local store = store_of(root)
 	local run = store.run

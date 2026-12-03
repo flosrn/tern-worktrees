@@ -32,17 +32,7 @@ local function success_toast(cx: any): any
 	error("no success toast")
 end
 
--- The worktree row with `title`.
-local function row(plugin: Stub.Harness, title: string): any
-	for _, spec in plugin.commands do
-		if spec.group == "Worktrees" and spec.title == title then
-			return spec
-		end
-	end
-	error("no row " .. title)
-end
-
-test("a worktree row of a repository first seen after window start opens its tab in that session", function()
+test("a branch picker create for a repository first seen after window start opens its tab in that session", function()
 	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/home/u" } }
 	local cx = Stub.cx(panes, 1)
 	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
@@ -52,7 +42,7 @@ test("a worktree row of a repository first seen after window start opens its tab
 	plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
 	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
-	row(plugin, "app: x").run(cx)
+	plugin:pick_branch(cx, "b:x", BRANCHES)
 	plugin:answer_create(cx, CREATED)
 	eq(#cx.records, 1, "sessions")
 	eq(table.concat(cx.effects, "; "), "new_tab → tab 2, pane 2; name_tab 2 x", "effects")
@@ -82,15 +72,6 @@ local ENTRIES: { { what: string, run: (plugin: Stub.Harness, cx: any) -> () } } 
 		what = "the branch picker",
 		run = function(plugin, cx)
 			plugin:pick_branch(cx, "b:x", BRANCHES)
-		end,
-	},
-	{
-		what = "a worktree row",
-		run = function(plugin, cx)
-			plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
-			plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-			plugin:answer("branches", BRANCHES, 0, cx)
-			row(plugin, "app: x").run(cx)
 		end,
 	},
 	{

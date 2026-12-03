@@ -30,10 +30,6 @@ _Avoid_: Branch tab
 The one Tern session that holds the tabs of one repository: its main checkout and its worktree tabs. The plugin opens each worktree tab there, and makes the session when the repository has none.
 _Avoid_: Project session, workspace
 
-**Worktree row**:
-A row in the Tern command palette that opens the worktree tab of one branch or pull request.
-_Avoid_: Palette entry, worktree command
-
 **Issue branch**:
 A branch made or reused by `create --issue`, named `<prefix>/<number>-<slug>` unless the user overrides the name. The prefix is `fix` for a `Bug` issue type or a label in `issueBranch.fixLabels`, otherwise `feat`. Its `branch.<branch>.ternIssue` git setting records the issue URL. This local association writes nothing on GitHub unless `issueBranch.linkOnGitHub` is true.
 _Avoid_: Issue worktree, ticket branch

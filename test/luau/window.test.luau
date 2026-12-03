@@ -491,20 +491,6 @@ local function pick(id: string): (plugin: Stub.Harness, cx: any) -> ()
 	end
 end
 
--- Runs the worktree row `title` of /r/app with CHECKOUTS.
-local function run_row(title: string): (plugin: Stub.Harness, cx: any) -> ()
-	return function(plugin, cx)
-		plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
-		plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-		plugin:answer("branches", CHECKOUTS, 0, cx)
-		for _, spec in plugin.commands do
-			if spec.group == "Worktrees" and spec.title == title then
-				spec.run(cx)
-			end
-		end
-	end
-end
-
 -- Picks x in the branch picker of /r/app with CHECKOUTS. Answers the `create` call with `create-elsewhere`, then
 -- picks Relocate in the picker that follows.
 local function relocate(plugin: Stub.Harness, cx: any)
@@ -524,16 +510,6 @@ for _, case in
 		{
 			what = "a pull request of that branch in the branch picker",
 			start = pick("pr:7"),
-			toast = "info Opening main checkout…",
-		},
-		{
-			what = "the worktree row of that branch",
-			start = run_row("app: feat"),
-			toast = "info Opening main checkout…",
-		},
-		{
-			what = "the worktree row of that pull request",
-			start = run_row("app: #7 T"),
 			toast = "info Opening main checkout…",
 		},
 		{ what = "a branch with a worktree", start = pick("b:x"), toast = "info Reusing worktree x…" },
