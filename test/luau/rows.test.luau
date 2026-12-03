@@ -31,8 +31,6 @@ local FAILED = '{"error":{"code":"git_failed","message":"fetch failed"}}'
 local PR_LIST_FAILED = Stub.fixture("branches-pr-list-failed", Stub.worktree_vars("x"))
 local CREATED = Stub.fixture("create-created", Stub.worktree_vars("y"))
 local REMOVED = Stub.answer("remove-kept-policy", Stub.worktree_vars("x"), { branch = "x" })
-local PR_ROW = "app: #7 Fix login"
-local X_ROW = "app: x · worktree"
 local LOADING = "info Loading branches…"
 local LOADED = "info Branches loaded"
 local MINUTE = 60000
@@ -61,36 +59,28 @@ local function window(minutes: number, extra: { Stub.Pane }?): (Stub.Harness, an
 	})
 end
 
--- The worktree rows that the plugin registered, by title.
-local function rows(plugin: Stub.Harness): { [string]: any }
-	local found: { [string]: any } = {}
+-- The palette commands in the Worktrees group. A branch or pull request used to register one of these.
+local function worktree_commands(plugin: Stub.Harness): number
+	local count = 0
 	for _, spec in plugin.commands do
 		if spec.group == "Worktrees" then
-			found[spec.title] = spec
+			count += 1
 		end
 	end
-	return found
+	return count
 end
 
--- The titles of the worktree rows that show in the command palette of `cx`, sorted and joined by "; ".
-local function shown(plugin: Stub.Harness, cx: any): string
-	local titles: { string } = {}
-	for title, spec in rows(plugin) do
-		if spec.available(cx) then
-			table.insert(titles, title)
-		end
+-- The ids of the items in a branch picker, in order, joined by spaces.
+local function item_ids(request: any): string
+	local ids: { string } = {}
+	for _, it in request.opts.items do
+		table.insert(ids, it.id)
 	end
-	table.sort(titles)
-	return table.concat(titles, "; ")
+	return table.concat(ids, " ")
 end
 
--- Whether the worktree row with `title` shows in the command palette of `cx`.
-local function shows(plugin: Stub.Harness, cx: any, title: string): boolean
-	local spec = rows(plugin)[title]
-	return spec ~= nil and spec.available(cx)
-end
-
--- A `cwd` event of pane 1 into REPO, which is a background trigger of the worktree rows. The first one resolves REPO.
+-- A `cwd` event of pane 1 into REPO, which is a background refresh of the branch picker cache. The first one resolves
+-- REPO.
 local function trigger(plugin: Stub.Harness, cx: any)
 	plugin.handlers.cwd({ pane = 1, path = REPO }, cx)
 	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
@@ -107,7 +97,11 @@ test("a teardown runs branches only for the repository in the repo of remove", f
 	local plugin, cx = window(0, { { pane = 2, tab = 2, cwd = LIB } })
 	plugin.handlers.window_start(cx)
 	plugin:answer("resolve", BOTH_RESOLVED, 0, cx)
-	eq(plugin:pending_line("branches"), OFFLINE_ARGV .. "; " .. Stub.argv("branches-offline", { repo = LIB }), "rows")
+	eq(
+		plugin:pending_line("branches"),
+		OFFLINE_ARGV .. "; " .. Stub.argv("branches-offline", { repo = LIB }),
+		"branches calls"
+	)
 	plugin:answer("branches", STALE, 0, cx)
 	local call = Stub.call()
 	plugin.exports.remove("/wt/worktrees/app/x", nil, cx, call)
@@ -115,81 +109,68 @@ test("a teardown runs branches only for the repository in the repo of remove", f
 	eq(plugin:pending_line("branches"), OFFLINE_ARGV, "branches calls after the teardown")
 end)
 
-test("the first open of the branch picker registers the worktree rows of its answer", function()
-	local plugin, cx, panes = window(0, { { pane = 2, tab = 2, cwd = "/tmp" } })
+test("a branches answer registers no palette command for a branch or a pull request", function()
+	local plugin, cx = window(0)
 	plugin:press(cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
-	plugin.handlers.cwd({ pane = 2, path = "/tmp" }, cx)
-	trigger(plugin, cx)
-	eq(shown(plugin, cx), "app: #7 Fix login; app: main; app: x · worktree", "rows for a pane in /r/app")
-	eq(shown(plugin, Stub.cx(panes, 2)), "", "rows for a pane in /tmp")
+	eq(worktree_commands(plugin), 0, "palette commands after the answer")
+	plugin:tick(0)
+	eq(worktree_commands(plugin), 0, "palette commands after a deferred tick")
+	eq(item_ids(cx.asked[1]), "new from-issue other pr:7 b:x b:main", "branch picker items")
 end)
 
-test("the worktree rows keep their pull requests after an offline answer and after prsFailed true", function()
+test("an offline answer and an answer with prsFailed true keep the cached pull requests", function()
 	local plugin, cx = window(0)
 	plugin:press(cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
 	trigger(plugin, cx)
 	eq(plugin:pending_line("branches"), OFFLINE_ARGV, "background branches")
 	plugin:answer("branches", OFFLINE, 0, cx)
-	eq(shows(plugin, cx, PR_ROW), true, "pull request row after the offline answer")
 	plugin:press(cx)
+	eq(item_ids(cx.asked[#cx.asked]), "new from-issue other pr:7 b:main b:x b:y", "picker after the offline answer")
 	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "branches of the press")
 	plugin:answer("branches", PR_LIST_FAILED, 0, cx)
-	eq(shows(plugin, cx, PR_ROW), true, "pull request row after prsFailed true")
+	plugin:press(cx)
+	Stub.item(cx.asked[#cx.asked], "pr:7")
+	eq(worktree_commands(plugin), 0, "palette commands")
 end)
 
-test("the row of a branch that leaves the answer does not show", function()
+test("an offline answer drops a branch that left it from the branch picker cache", function()
 	local plugin, cx = window(0)
-	trigger(plugin, cx)
+	plugin:press(cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
-	eq(shows(plugin, cx, X_ROW), true, "row of x before")
 	trigger(plugin, cx)
 	plugin:answer("branches", STALE, 0, cx)
-	eq(shows(plugin, cx, X_ROW), false, "row of x after x left the answer")
-	eq(shows(plugin, cx, "app: main"), true, "row of main after x left the answer")
+	plugin:press(cx)
+	eq(item_ids(cx.asked[#cx.asked]), "new from-issue other pr:7 b:main", "picker after the branch left")
+	eq(worktree_commands(plugin), 0, "palette commands")
 end)
 
-test("an answer for one repository keeps the worktree rows of another repository", function()
+test("an answer for one repository keeps the branch picker cache of another repository", function()
 	local plugin, cx, panes = window(0, { { pane = 2, tab = 2, cwd = LIB } })
-	local libCx = Stub.cx(panes, 2)
-	trigger(plugin, cx)
+	local libCx = Stub.cx(panes, 2, { settings = { ["git.auto_fetch_minutes"] = 0 } })
+	plugin:press(cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
 	plugin.handlers.cwd({ pane = 2, path = LIB }, libCx)
 	plugin:answer("resolve", LIB_RESOLVED, 0, libCx)
 	plugin:answer("branches", LIB_BRANCHES, 0, libCx)
-	eq(shown(plugin, cx), "app: #7 Fix login; app: main; app: x · worktree", "rows of app after the lib answer")
-	eq(shown(plugin, libCx), "lib: main", "rows of lib")
+	plugin:press(libCx, LIB_RESOLVED)
+	plugin:answer("branches", LIB_BRANCHES, 0, libCx)
+	eq(item_ids(libCx.asked[#libCx.asked]), "new from-issue other b:main", "lib picker")
 	plugin.handlers.cwd({ pane = 1, path = REPO }, cx)
 	plugin:answer("branches", STALE, 0, cx)
-	eq(shown(plugin, cx), "app: #7 Fix login; app: main", "rows of app after its offline answer")
-	eq(shown(plugin, libCx), "lib: main", "rows of lib after the app answer")
+	plugin:press(cx)
+	eq(item_ids(cx.asked[#cx.asked]), "new from-issue other pr:7 b:main", "app picker after its offline answer")
+	plugin:press(libCx, LIB_RESOLVED)
+	eq(item_ids(libCx.asked[#libCx.asked]), "new from-issue other b:main", "lib picker after the app answer")
+	eq(worktree_commands(plugin), 0, "palette commands")
 end)
 
-test("the row of a branch with a worktree sends create with --branch=<name>", function()
-	local plugin, cx = window(0)
-	trigger(plugin, cx)
-	plugin:answer("branches", BRANCHES, 0, cx)
-	rows(plugin)[X_ROW].run(cx)
-	eq(plugin:pending_line("create"), Stub.argv("create-branch", { repo = REPO, branch = "x" }), "create argv")
-end)
-
-test("the branch picker and the row of a branch that starts with - send the same create", function()
+test("the branch picker sends create with --branch=<name> for a branch that starts with -", function()
 	local dashBranchAnswer = Stub.answer("branches-offline", { repo = REPO }, { branches = { "-x" }, worktrees = {} })
 	local plugin, cx = window(0)
 	plugin:pick_branch(cx, "b:-x", dashBranchAnswer)
-	rows(plugin)["app: -x"].run(cx)
-	local argv = Stub.argv("create-branch", { repo = REPO, branch = "-x" })
-	eq(plugin:pending_line("create"), argv .. "; " .. argv, "create argv of the pick, then of the row")
-end)
-
-test("the row of a pull request sends create with --pr and toasts its head branch", function()
-	local plugin, cx = window(0)
-	trigger(plugin, cx)
-	plugin:answer("branches", BRANCHES, 0, cx)
-	rows(plugin)[PR_ROW].run(cx)
-	eq(plugin:pending_line("create"), Stub.argv("create-pr", { repo = REPO, pr = "7" }), "create argv")
-	eq(cx.toasts[#cx.toasts].title, "Creating worktree fix-login…", "toast title")
+	eq(plugin:pending_line("create"), Stub.argv("create-branch", { repo = REPO, branch = "-x" }), "create argv")
 end)
 
 test("a background trigger runs online when git.auto_fetch_minutes is due, and a press counts as online", function()
@@ -267,7 +248,7 @@ end)
 
 test("a trigger after a branches whose callback Tern dropped for 120 s starts a new one", function()
 	local plugin, cx = window(0)
-	trigger(plugin, cx)
+	plugin:press(cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
 	trigger(plugin, cx)
 	local dropped = plugin:take("branches")[1]
@@ -280,20 +261,19 @@ test("a trigger after a branches whose callback Tern dropped for 120 s starts a 
 	eq(plugin:pending_line("branches"), OFFLINE_ARGV, "branches calls after 120 s")
 	plugin:answer("branches", STALE, 0, cx)
 	dropped:respond(BRANCHES, 0, cx)
-	eq(shows(plugin, cx, X_ROW), false, "row of x after the late answer")
 	eq(plugin:pending_line("branches"), "", "branches calls after the late answer")
+	plugin:press(cx)
+	eq(item_ids(cx.asked[#cx.asked]), "new from-issue other pr:7 b:main", "picker after the late answer")
 end)
 
-test("a failed first online branches after an offline answer toasts the cause and keeps the rows", function()
+test("a failed first online branches after an offline answer toasts the cause and waits again", function()
 	local plugin, cx = window(0)
 	trigger(plugin, cx)
 	plugin:answer("branches", OFFLINE, 0, cx)
-	local before = shown(plugin, cx)
 	plugin:press(cx)
 	plugin:answer("branches", FAILED, 1, cx)
 	eq(#cx.asked, 0, "pickers after the failure")
 	eq(cx.toasts[#cx.toasts].title, "fetch failed", "toast title")
-	eq(shown(plugin, cx), before, "rows after the failure")
 	plugin:press(cx)
 	eq(#cx.asked, 0, "pickers on the next press, which waits again")
 	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "branches calls of the next press")

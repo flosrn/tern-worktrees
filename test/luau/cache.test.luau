@@ -222,44 +222,35 @@ test(
 	end
 )
 
--- A window with pane 1 in REPO and `git.auto_fetch_minutes` 5, whose worktree rows run an online `branches` and get
+-- A window with pane 1 in REPO and `git.auto_fetch_minutes` 5, whose window start runs an online `branches` and gets
 -- BRANCHES. Five minutes on, a focus on pane 1 runs the next online `branches`, which gets `stdout`.
-local function rows_after(stdout: string): (Stub.Harness, any)
+local function cache_after_focus(stdout: string): (Stub.Harness, any)
 	local plugin, cx = Stub.window({ settings = { ["git.auto_fetch_minutes"] = 5 } })
 	plugin.handlers.window_start(cx)
 	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "first rows branches")
+	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "first cache branches")
 	plugin:answer("branches", BRANCHES, 0, cx)
 	plugin:tick(5 * 60000)
 	plugin.handlers.focus({ pane = 1 }, cx)
-	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "next rows branches")
+	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "next cache branches")
 	plugin:answer("branches", stdout, 0, cx)
 	return plugin, cx
 end
 
--- Whether the worktree row of pull request 7 shows in the command palette for pane 1.
-local function pr_row_shows(plugin: Stub.Harness, cx: any): boolean
-	for _, spec in plugin.commands do
-		if spec.title == "app: #7 Fix login" then
-			return spec.available(cx)
-		end
-	end
-	return false
-end
-
-test("the worktree rows keep their pull requests after an answer with prsFailed true", function()
-	local plugin, cx = rows_after(PR_LIST_FAILED)
-	eq(pr_row_shows(plugin, cx), true, "pull request row")
+test("a focus refresh keeps pull requests after an answer with prsFailed true", function()
+	local plugin, cx = cache_after_focus(PR_LIST_FAILED)
+	plugin:press(cx)
+	Stub.item(cx.asked[#cx.asked], "pr:7")
 end)
 
-test(
-	"the worktree rows drop their pull requests after an answer with prsFailed false, whatever its warnings say",
-	function()
-		local plugin, cx =
-			rows_after(Stub.answer("branches-pr-list-failed", PR_LIST_FAILED_VARS, { prsFailed = false }))
-		eq(pr_row_shows(plugin, cx), false, "pull request row")
-	end
-)
+test("a focus refresh drops pull requests after an answer with prsFailed false, whatever its warnings say", function()
+	local plugin, cx =
+		cache_after_focus(Stub.answer("branches-pr-list-failed", PR_LIST_FAILED_VARS, { prsFailed = false }))
+	plugin:press(cx)
+	local found, err = pcall(Stub.item, cx.asked[#cx.asked], "pr:7")
+	eq(found, false, "pr:7 after an answer with no pull requests")
+	eq(err, "no item pr:7", "lookup error")
+end)
 
 test("a second press during the first branches starts no second one and opens one picker", function()
 	local plugin, cx = window(0)

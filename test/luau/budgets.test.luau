@@ -34,27 +34,24 @@ test("cwd bursts defer native inspection and resolve only the latest path", func
 	eq(plugin:pending_line("resolve"), "resolve /r/latest", "coalesced directory")
 end)
 
-test("palette rows register in batches after the process callback", function()
+test("a branches answer registers no palette command for a branch or a pull request", function()
 	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
 	local plugin = Stub.load({ env = Stub.ENV, cx = cx, autoTick = false })
 	plugin:tick(0)
 	plugin:press(cx)
 	plugin:answer("branches", Stub.fixture("branches", Stub.worktree_vars("x")), 0, cx)
-	local count = 0
-	for _, cmd in plugin.commands do
-		if cmd.group == "Worktrees" then
-			count += 1
+	local function worktree_commands(): number
+		local count = 0
+		for _, cmd in plugin.commands do
+			if cmd.group == "Worktrees" then
+				count += 1
+			end
 		end
+		return count
 	end
-	eq(count, 0, "rows during process callback")
+	eq(worktree_commands(), 0, "commands during the process callback")
 	plugin:tick(0)
-	count = 0
-	for _, cmd in plugin.commands do
-		if cmd.group == "Worktrees" then
-			count += 1
-		end
-	end
-	eq(count, 3, "rows after deferred registration")
+	eq(worktree_commands(), 0, "commands after a deferred tick")
 end)
 
 test("the default fixture settles only the initial empty notices scan", function()

@@ -2,7 +2,7 @@
 
 Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, in four parts:
 
-- The `tern-worktrees` Tern plugin. `cmd+shift+w` (W for worktree) opens the branch picker, and the branch you pick opens as a worktree tab. The command palette also lists the branches and pull requests of the current repository as worktree rows. When you close a worktree tab, a Tern picker offers to keep the worktree or tear it down.
+- The `tern-worktrees` Tern plugin. `cmd+shift+w` (W for worktree) opens the branch picker, and the branch you pick opens as a worktree tab. The command palette lists `New worktree tab`, `New worktree from issue` and `Show completed worktree teardown`. It lists no branch and no pull request. When you close a worktree tab, a Tern picker offers to keep the worktree or tear it down.
 - The `tern-wt` CLI, the one implementation of each git and GitHub step. The plugin runs it, and agents run it directly.
 - The `tern-worktrees` omp skill, the contract that agents follow.
 - The bundled omp extension, which offers consented delivery finish through the built-in `ask` tool and moves an agent session into a worktree tab.
@@ -60,7 +60,7 @@ When the main checkout of the repository has the branch that you picked, the plu
 
 Each picker, prompt and confirmation of the plugin uses the Tern picker or the Tern prompt. In a picker, a path in your home folder starts with `~`.
 
-CLI directory arguments accept `~` and `~/` paths, also with `--repo`. `resolve` keeps the directory string as given in its `dir` field. The plugin compares home-relative pane directories with absolute worktree paths. Window load defers saved index and hotkey file reads to the next tick. Background directory, focus and command end events share deferred refreshes. Worktree rows register in batches of eight.
+CLI directory arguments accept `~` and `~/` paths, also with `--repo`. `resolve` keeps the directory string as given in its `dir` field. The plugin compares home-relative pane directories with absolute worktree paths. Window load defers saved index and hotkey file reads to the next tick. Background directory, focus and command end events share deferred refreshes.
 
 ### Start work from an issue
 
@@ -88,18 +88,11 @@ The default makes no GitHub writes. Set `issueBranch.linkOnGitHub` to `true` to 
 
 Agents working on an issue must use `tern-wt create --issue <url>` rather than invent a branch with `--branch --new`. Use `--branch` alone only for work with no issue. Put `Closes <owner>/<repo>#<n>` in the PR body, or `Closes #<n>` for an issue in the same repository.
 
-### Open a worktree from the command palette
+### Command palette
 
-In a pane of a repository or of one of its worktrees, the command palette (`cmd+shift+p`) shows the `Worktrees` group. This group has a worktree row for each branch and each open pull request:
+The command palette (`cmd+shift+p`) lists three worktree actions: `New worktree tab`, `New worktree from issue` and `Show completed worktree teardown`. `New worktree tab` opens the branch picker, the same list as `cmd+shift+w`. The palette has no row for a branch and no row for a pull request, so a repository with many branches stays out of the palette.
 
-- `<repo>: <branch>`, with ` · worktree` at the end when the branch has a worktree.
-- `<repo>: #<n> <title>` for a pull request.
-
-Press Enter on a row to open its worktree tab, as the branch picker does. The rows of a repository show only in its panes.
-
-The rows refresh from local refs, with no network traffic. This refresh runs when a shell command ends in a pane of the repository and when one of its panes gets focus. It also runs after the plugin makes or removes a worktree, for the repository of that worktree only. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). The rows and the branch picker share one list of branches and pull requests. Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. Thus the pull request rows also update after an open of the branch picker. When you set `git.auto_fetch_minutes` to 0, Tern auto-fetch is off, the rows refresh from local refs only, and the pull request rows update only after an open of the branch picker.
-
-`cmd+shift+w` also opens the branch picker. Use the branch picker to select `New branch…` or `Other repo…`.
+The branch list still refreshes in the background for the branch picker. A local refresh reads local refs when a shell command ends in a pane of the repository, when one of its panes gets focus, and after the plugin makes or removes a worktree. A create or a remove refreshes only the repository of that worktree. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. When you set `git.auto_fetch_minutes` to 0, background refresh reads local refs only, and the pull request list updates when you open the branch picker.
 
 ### Select a different repository
 

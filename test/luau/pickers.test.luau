@@ -87,14 +87,6 @@ test("a focused pane without a cwd uses a repository in the same tab", function(
 	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "same-tab repository branches")
 	plugin:answer("branches", BRANCHES, 0, cx)
 	eq(cx.asked[1].opts.placeholder, "Search branches in app", "same-tab branch picker")
-	local row = nil
-	for _, spec in plugin.commands do
-		if spec.title == "app: x · worktree" then
-			row = spec
-		end
-	end
-	assert(row ~= nil, "same-tab worktree row registered")
-	eq(row.available(cx), true, "same-tab worktree row available")
 end)
 
 test("an agent's own cwd takes priority over another pane in its tab", function()
